@@ -39,6 +39,7 @@ Every snapshot must follow these rules:
 6. **Multi-view navigation.** If the source has multiple pages/tabs, include all views with JS show/hide switching.
 7. **iframe-safe.** No `target="_top"`, no frame-busting.
 8. **Dark/light aware.** Match the source theme.
+9. **All interactions must work.** Every visible interactive element (dropdowns, accordions, modals, tooltips, hamburger menus) must be wired up with vanilla JS. A snapshot that looks right but nothing clicks is a failed snapshot.
 
 ## How to analyze the source
 
@@ -108,9 +109,11 @@ When the user provides screenshots — no code, SPA URL, or site behind auth.
 
 **Step 1: Assess.** From screenshots, identify: layout structure, colors (estimate hex values), typography (family, size relationships, weight), content (all visible text), component patterns (cards, tables, pills, buttons), spacing (estimate in px).
 
-**Step 2: Ask for more if needed.** One screenshot isn't enough for multi-page sites. Ask for other tabs, scrolled content, mobile view, or exact font/color values — but only what's missing, not everything at once.
+**Step 2: Detect interactive elements.** Scan for visual cues that indicate interactivity: chevrons/arrows (dropdowns, accordions), hamburger icons (mobile nav), "..." or kebab menus (action menus), toggle switches, tab bars with active indicators, search fields, close/X buttons (modals), pagination dots (carousels), sort arrows on table headers. **Build all of these as working interactions, not static images.**
 
-**Step 3: Rebuild.** Same build steps as other paths, but estimating values instead of extracting them. For monospace fonts on dark backgrounds, check IBM Plex Mono, Fira Code, JetBrains Mono, SF Mono. For dark themes, common backgrounds: `#000`, `#0a0b0c`, `#111`, `#1a1a1a`.
+**Step 3: Ask for more if needed.** One screenshot isn't enough for multi-page sites. Ask for other tabs, scrolled content, mobile view, or exact font/color values — but only what's missing, not everything at once.
+
+**Step 4: Rebuild.** Same build steps as other paths, but estimating values instead of extracting them. For monospace fonts on dark backgrounds, check IBM Plex Mono, Fira Code, JetBrains Mono, SF Mono. For dark themes, common backgrounds: `#000`, `#0a0b0c`, `#111`, `#1a1a1a`.
 
 **Screenshot limitations:** Layout and content are accurate. Colors ±5-10%, fonts ±1-2px, spacing ±4-8px. Can't capture hover states, animations, or content not in the screenshots. Offer to combine with exact design system values if the user has them.
 
@@ -158,11 +161,13 @@ For each component: convert JSX/Vue/Svelte to plain HTML, replace `className` wi
 
 Lists/tables → 3-5 representative rows. User content → generic placeholders. Counts → plausible numbers. Loading states → show loaded with placeholder data. Conditional UI → pick the populated/logged-in version. Forms → empty with placeholder text.
 
-### Step 5: Multi-view navigation (if multiple pages/tabs)
+### Step 5: Wire up all interactive elements
 
-All views in one file using show/hide. No router needed.
+**CRITICAL RULE: If it looks clickable, it must work.** Users paying for a snapshot expect working interactions. A dropdown arrow that doesn't open, a hamburger that doesn't expand, or an accordion that doesn't toggle — these are failures. Scan the entire page and wire up every interactive element you see.
 
-**Page switching:** `.pg{display:none}.pg.a{display:block}` with `go()` function:
+#### Page/tab switching
+
+`.pg{display:none}.pg.a{display:block}` with `go()` function:
 
 ```javascript
 function go(id,el){
@@ -173,11 +178,275 @@ function go(id,el){
 }
 ```
 
-**Row expand/collapse:** `.det{display:none}.det.open{display:block}` with toggle on click.
+#### Row expand/collapse
+
+`.det{display:none}.det.open{display:block}` with toggle on click.
 
 **CRITICAL: Every repeated element must be interactive, not just the first one.** If you have 5 rows, all 5 need onclick handlers and detail divs. If desktop rows expand, mobile cards must expand too. This is the most common snapshot bug.
 
-**Filters:** Wire them up with `data-tags` attributes and show/hide:
+#### Dropdown menus
+
+Click to open, click outside to close. Every dropdown on the page must work independently.
+
+```html
+<div class="dd" onclick="togDD(this, event)">
+  <button class="dd-btn">Options ▾</button>
+  <div class="dd-menu">
+    <div class="dd-item">Edit</div>
+    <div class="dd-item">Duplicate</div>
+    <div class="dd-item dd-danger">Delete</div>
+  </div>
+</div>
+```
+
+```css
+.dd{position:relative;display:inline-block}
+.dd-menu{display:none;position:absolute;top:100%;left:0;min-width:160px;
+  background:#fff;border:1px solid #e0e0e0;border-radius:8px;padding:4px 0;
+  box-shadow:0 4px 16px rgba(0,0,0,.1);z-index:100}
+.dd.open .dd-menu{display:block}
+.dd-item{padding:8px 14px;font-size:13px;cursor:pointer}
+.dd-item:hover{background:#f5f5f5}
+.dd-danger{color:#e53e3e}
+```
+
+```javascript
+function togDD(el, e) {
+  e.stopPropagation();
+  var wasOpen = el.classList.contains('open');
+  // close all dropdowns first
+  document.querySelectorAll('.dd.open').forEach(function(d) { d.classList.remove('open'); });
+  if (!wasOpen) el.classList.add('open');
+}
+document.addEventListener('click', function() {
+  document.querySelectorAll('.dd.open').forEach(function(d) { d.classList.remove('open'); });
+});
+```
+
+#### Accordion / collapsible sections
+
+Multiple panels, only one open at a time (or independent — match the source).
+
+```html
+<div class="acc">
+  <div class="acc-hd" onclick="togAcc(this)">
+    <span>Section title</span><span class="acc-arrow">▸</span>
+  </div>
+  <div class="acc-body">Content here...</div>
+</div>
+```
+
+```css
+.acc-body{display:none;padding:12px 16px}
+.acc.open .acc-body{display:block}
+.acc.open .acc-arrow{transform:rotate(90deg)}
+.acc-arrow{transition:transform .2s}
+```
+
+```javascript
+function togAcc(hd) {
+  var acc = hd.parentElement;
+  // For single-open mode, uncomment next line:
+  // document.querySelectorAll('.acc.open').forEach(a => { if(a!==acc) a.classList.remove('open'); });
+  acc.classList.toggle('open');
+}
+```
+
+#### Modal / dialog overlay
+
+Triggered by a button, closed by X, backdrop click, or Escape.
+
+```html
+<div class="modal-bg" id="modal-1" onclick="if(event.target===this)closeModal('modal-1')">
+  <div class="modal-box">
+    <button class="modal-close" onclick="closeModal('modal-1')">✕</button>
+    <h3>Modal title</h3>
+    <p>Content...</p>
+  </div>
+</div>
+```
+
+```css
+.modal-bg{display:none;position:fixed;inset:0;background:rgba(0,0,0,.5);
+  z-index:1000;align-items:center;justify-content:center}
+.modal-bg.open{display:flex}
+.modal-box{background:#fff;border-radius:16px;padding:32px;max-width:480px;
+  width:90%;position:relative;max-height:80vh;overflow-y:auto}
+.modal-close{position:absolute;top:12px;right:12px;background:none;border:none;
+  font-size:18px;cursor:pointer;color:#999}
+```
+
+```javascript
+function openModal(id) { document.getElementById(id).classList.add('open'); }
+function closeModal(id) { document.getElementById(id).classList.remove('open'); }
+document.addEventListener('keydown', function(e) {
+  if (e.key === 'Escape') document.querySelectorAll('.modal-bg.open').forEach(function(m) { m.classList.remove('open'); });
+});
+```
+
+#### Hamburger / mobile navigation
+
+Desktop shows full nav, mobile shows hamburger that toggles a menu.
+
+```html
+<nav class="nav">
+  <div class="nav-logo">Logo</div>
+  <div class="nav-links">
+    <a href="#" class="nav-link">Home</a>
+    <a href="#" class="nav-link">About</a>
+    <a href="#" class="nav-link">Contact</a>
+  </div>
+  <button class="hamburger" onclick="togNav()">☰</button>
+</nav>
+<div class="mob-menu" id="mob-menu">
+  <a href="#" class="mob-link">Home</a>
+  <a href="#" class="mob-link">About</a>
+  <a href="#" class="mob-link">Contact</a>
+</div>
+```
+
+```css
+.hamburger{display:none;background:none;border:none;font-size:24px;cursor:pointer}
+.mob-menu{display:none;padding:12px 20px}
+.mob-menu.open{display:block}
+@media(max-width:639px){.nav-links{display:none}.hamburger{display:block}}
+.mobile .nav-links{display:none}
+.mobile .hamburger{display:block}
+```
+
+```javascript
+function togNav() {
+  document.getElementById('mob-menu').classList.toggle('open');
+}
+```
+
+#### Sidebar collapse
+
+Common in dashboards. Toggle between full sidebar and icon-only.
+
+```css
+.sidebar{width:240px;transition:width .2s}
+.sidebar.collapsed{width:60px}
+.sidebar.collapsed .sidebar-label{display:none}
+.sidebar.collapsed .sidebar-icon{text-align:center}
+```
+
+```javascript
+function togSidebar() {
+  document.querySelector('.sidebar').classList.toggle('collapsed');
+}
+```
+
+#### Tooltip on hover
+
+```html
+<span class="tip" data-tip="Helpful explanation">Hover me ⓘ</span>
+```
+
+```css
+.tip{position:relative;cursor:help}
+.tip::after{content:attr(data-tip);position:absolute;bottom:calc(100% + 6px);left:50%;
+  transform:translateX(-50%);background:#333;color:#fff;padding:6px 10px;border-radius:6px;
+  font-size:11px;white-space:nowrap;opacity:0;pointer-events:none;transition:opacity .15s;z-index:50}
+.tip:hover::after{opacity:1}
+```
+
+No JS needed — pure CSS.
+
+#### Carousel / image slider
+
+```html
+<div class="carousel" id="car-1">
+  <div class="car-track">
+    <div class="car-slide a">Slide 1 content</div>
+    <div class="car-slide">Slide 2 content</div>
+    <div class="car-slide">Slide 3 content</div>
+  </div>
+  <button class="car-prev" onclick="carGo('car-1',-1)">‹</button>
+  <button class="car-next" onclick="carGo('car-1',1)">›</button>
+  <div class="car-dots">
+    <span class="car-dot a" onclick="carSet('car-1',0)"></span>
+    <span class="car-dot" onclick="carSet('car-1',1)"></span>
+    <span class="car-dot" onclick="carSet('car-1',2)"></span>
+  </div>
+</div>
+```
+
+```javascript
+function carSet(id, idx) {
+  var c = document.getElementById(id);
+  c.querySelectorAll('.car-slide').forEach(function(s,i) { s.classList.toggle('a', i===idx); });
+  c.querySelectorAll('.car-dot').forEach(function(d,i) { d.classList.toggle('a', i===idx); });
+}
+function carGo(id, dir) {
+  var c = document.getElementById(id);
+  var slides = c.querySelectorAll('.car-slide');
+  var cur = Array.from(slides).findIndex(function(s) { return s.classList.contains('a'); });
+  var next = (cur + dir + slides.length) % slides.length;
+  carSet(id, next);
+}
+```
+
+#### Toggle switch
+
+```html
+<div class="switch" onclick="this.classList.toggle('on')">
+  <div class="switch-thumb"></div>
+</div>
+```
+
+```css
+.switch{width:44px;height:24px;background:#ccc;border-radius:12px;cursor:pointer;
+  position:relative;transition:background .2s}
+.switch.on{background:#22c55e}
+.switch-thumb{width:20px;height:20px;background:#fff;border-radius:50%;
+  position:absolute;top:2px;left:2px;transition:left .2s}
+.switch.on .switch-thumb{left:22px}
+```
+
+#### Search / filter input
+
+Live filtering of visible items.
+
+```javascript
+function searchFilter(input, containerSel, itemSel) {
+  var q = input.value.toLowerCase();
+  document.querySelectorAll(containerSel + ' ' + itemSel).forEach(function(item) {
+    item.style.display = item.textContent.toLowerCase().includes(q) ? '' : 'none';
+  });
+}
+```
+
+```html
+<input type="text" placeholder="Search..." oninput="searchFilter(this, '.list', '.list-item')">
+```
+
+#### Sortable table headers
+
+```javascript
+function sortTable(thEl, colIdx) {
+  var table = thEl.closest('table');
+  var tbody = table.querySelector('tbody');
+  var rows = Array.from(tbody.querySelectorAll('tr'));
+  var asc = !thEl.classList.contains('asc');
+  table.querySelectorAll('th').forEach(function(h) { h.classList.remove('asc','desc'); });
+  thEl.classList.add(asc ? 'asc' : 'desc');
+  rows.sort(function(a, b) {
+    var av = a.cells[colIdx].textContent.trim();
+    var bv = b.cells[colIdx].textContent.trim();
+    var an = parseFloat(av), bn = parseFloat(bv);
+    if (!isNaN(an) && !isNaN(bn)) return asc ? an - bn : bn - an;
+    return asc ? av.localeCompare(bv) : bv.localeCompare(av);
+  });
+  rows.forEach(function(r) { tbody.appendChild(r); });
+}
+```
+
+```html
+<th onclick="sortTable(this, 0)" style="cursor:pointer">Name ↕</th>
+```
+
+#### Filters (pill-based)
 
 ```javascript
 function filt(tag, el) {
@@ -191,9 +460,27 @@ function filt(tag, el) {
 
 Filters must work on both desktop and mobile layouts.
 
-**Archive banner:** `<div id="snap-bar">` at top, toggleable via the control widget.
+### Step 6: Interaction audit (MANDATORY)
 
-### Step 6: Add the responsive toggle (if enabled)
+Before finalizing, scan the entire snapshot for interactive elements. For each one, verify:
+
+1. **Does it respond to click/hover?** If not, wire it up.
+2. **Do ALL instances work, not just the first?** Check every row, card, dropdown, accordion.
+3. **Does it work in both desktop and mobile view?** If desktop has a table with sortable headers and mobile has cards, both need their interactions.
+4. **Does clicking outside close things that should close?** Dropdowns, modals, mobile menus.
+5. **Do keyboard shortcuts work?** Escape closes modals. Enter submits search.
+
+**Common failures to check:**
+- Dropdown arrows that don't open menus
+- Hamburger icons that are just decoration
+- Accordion chevrons that don't toggle
+- "Read more" links that go nowhere
+- Tab bars where only the first tab works
+- Table headers that look sortable but aren't wired up
+- Cards that should expand but only the first one does
+- Filter pills that are styled but don't filter
+
+### Step 7: Add the responsive toggle (if enabled)
 
 Fixed-position widget, bottom-right. Desktop/Mobile buttons + Banner toggle.
 
@@ -245,16 +532,35 @@ function togBar() {
 
 All page content must be wrapped in `<div id="snap-wrapper">`.
 
+**Archive banner:** `<div id="snap-bar">` at top, toggleable via the control widget.
+
 ## Quality checks
 
 - [ ] Single file, no external deps (CDN fonts OK)
 - [ ] Colors, fonts, layout match source exactly
 - [ ] Text is realistic (actual content where available, plausible placeholders elsewhere)
+- [ ] **INTERACTION AUDIT PASSED** — every clickable element works
 - [ ] All repeated elements interactive (every row/card expands, not just the first)
+- [ ] All dropdowns open/close correctly, close on outside click
+- [ ] All accordions toggle, chevrons rotate
+- [ ] Hamburger menu opens on mobile, closes on tap
+- [ ] Modals open, close on X / backdrop / Escape
 - [ ] Filters work on both desktop and mobile
+- [ ] Table headers sort if they look sortable
+- [ ] Search inputs filter if there's a search field
 - [ ] Responsive toggle triggers real layout change (both `@media` and `.mobile` rules)
 - [ ] Banner toggle hides/shows cleanly
 - [ ] iframe-safe, no console errors, no broken images
+
+## API mode (one-shot generation)
+
+When this skill is used as a system prompt for automated snapshot generation (e.g. via a web app), the model gets one chance — the user can't iterate. Extra rules:
+
+1. **Err on the side of including interactions.** If something might be interactive, wire it up. A working dropdown that wasn't needed is better than a dead dropdown that should have worked.
+2. **Use the full patterns from this skill.** Don't shortcut dropdowns as static elements. Don't skip the hamburger menu. Don't leave accordions unwired.
+3. **Always include the responsive toggle.** The user expects desktop/mobile switching.
+4. **Keep total output under 100KB.** Larger outputs risk timeout. Compress CSS, use short class names.
+5. **Respond with ONLY the HTML.** No explanation, no markdown fences, no preamble. The response should start with `<!DOCTYPE html>` and end with `</html>`. The calling function extracts the HTML directly.
 
 ## Limitations — be honest
 
@@ -273,7 +579,7 @@ Say upfront what can and can't be captured. Don't produce a broken snapshot.
 **Example 1: "Freeze the current dashboard before I redesign it"**
 User provides: full `src/` folder of a React + Tailwind dashboard with tabs
 → Read `tailwind.config.js`, layout, each tab's page component
-→ Output: single HTML file with all tabs navigable, stat cards, data table, responsive toggle
+→ Output: single HTML file with all tabs navigable, stat cards, data table with sortable headers, responsive toggle
 
 **Example 2: "Snapshot my project tracker — projects page and journal page"**
 User provides: codebase with router, two pages, shared header, expandable rows
@@ -283,12 +589,17 @@ User provides: codebase with router, two pages, shared header, expandable rows
 **Example 3: "Snapshot this site" + URL (no code)**
 User provides: `https://example.com/dashboard`
 → Fetch, check for content vs SPA shell
-→ If full HTML: extract styles, strip artifacts, rebuild. If SPA: ask for code or screenshots
-→ Output: clean static HTML from fetched content
+→ If full HTML: extract styles, strip artifacts, rebuild with all interactions wired. If SPA: ask for code or screenshots
+→ Output: clean static HTML from fetched content, dropdowns work, nav works, sidebar toggles
 
 **Example 4: "Here's what my site looks like" + screenshots**
 User provides: 2-3 screenshots (desktop + mobile)
-→ Analyze layout, colors, fonts, content. Ask for exact values if needed.
-→ Output: visual match with estimated design system, note that values are approximate
+→ Analyze layout, colors, fonts, content. Detect all interactive elements from visual cues.
+→ Output: visual match with estimated design system, working interactions for everything that looks clickable, note that values are approximate
 
-**In each case:** one HTML file, ready for browser, iframe, or archive.
+**Example 5: "Snapshot this e-commerce product page" + screenshots**
+User provides: screenshot showing product images, size selector, add to cart, tabs for description/reviews/shipping
+→ Build: image carousel with prev/next + dots, size pills with active state on click, quantity +/- buttons, tab switching between description/reviews/shipping, accordion FAQ section, sticky add-to-cart on mobile
+→ Every interaction works. Every tab switches. Every accordion opens.
+
+**In each case:** one HTML file, ready for browser, iframe, or archive. Everything that looks clickable works.
